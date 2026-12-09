@@ -3,11 +3,11 @@ import secrets
 import sqlite3
 import string
 from contextlib import asynccontextmanager, contextmanager
-from datetime import datetime, timezone
 from pathlib import Path
-
+from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.staticfiles import StaticFiles
 from fastapi import FastAPI, HTTPException, Request, status
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, HTMLResponse
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -21,6 +21,7 @@ from pydantic import (
 # В контейнере DATA_DIR=/app/data (см. Dockerfile) — эта папка подключается как
 # именованный том. При локальном запуске по умолчанию берётся папка data рядом
 # с main.py.
+BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.getenv("DATA_DIR", Path(__file__).resolve().parent / "data"))
 DB_PATH = DATA_DIR / "shorturl.db"
 
@@ -54,9 +55,7 @@ def init_db() -> None:
             """
             CREATE TABLE IF NOT EXISTS links (
                 short_id   TEXT PRIMARY KEY,
-                full_url   TEXT    NOT NULL,
-                created_at TEXT    NOT NULL,
-                clicks     INTEGER NOT NULL DEFAULT 0
+                full_url   TEXT    NOT NULL
             )
             """
         )
@@ -95,8 +94,6 @@ class ShortenResponse(BaseModel):
 class LinkStats(BaseModel):
     short_id: str
     full_url: str
-    created_at: datetime
-    clicks: int
 
 
 
@@ -106,13 +103,12 @@ def generate_short_id() -> str:
 
 def insert_link(conn: sqlite3.Connection, full_url: str) -> str:
     """Подбирает свободный short_id и сохраняет пару short_id -> full_url."""
-    created_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     for _ in range(MAX_ATTEMPTS):
         short_id = generate_short_id()
         try:
             conn.execute(
-                "INSERT INTO links (short_id, full_url, created_at) VALUES (?, ?, ?)",
-                (short_id, full_url, created_at),
+                "INSERT INTO links (short_id, full_url) VALUES (?, ?)",
+                (short_id, full_url),
             )
             return short_id
         except sqlite3.IntegrityError:
@@ -128,8 +124,30 @@ app = FastAPI(
     description="Микросервис сокращения ссылок: создание, редирект и статистика. Данные хранятся в SQLite.",
     version="1.0.0",
     lifespan=lifespan,
+    docs_url=None,  # отключаем встроенный /docs: ниже определён свой
 )
 
+# Раздаём папку static/ (там лежит custom-swagger.js)
+app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
+
+
+@app.get("/docs", include_in_schema=False)
+async def custom_swagger_ui_html():
+    # 1. Получаем стандартный HTML от FastAPI (без custom_js_url)
+    response = get_swagger_ui_html(
+        openapi_url=app.openapi_url,
+        title=app.title + " – Swagger UI",
+        swagger_js_url="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js",
+        swagger_css_url="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css",
+    )
+
+    # 2. Принудительно вставляем наш JS-файл перед закрывающим тегом </body>
+    html_content = response.body.decode("utf-8")
+    html_content = html_content.replace(
+        "</body>",
+        '<script src="/static/custom-swagger.js"></script></body>'
+    )
+    return HTMLResponse(content=html_content)
 
 @app.post(
     "/shorten",
@@ -150,18 +168,17 @@ def shorten(payload: ShortenRequest, request: Request):
     "/stats/{short_id}",
     response_model=LinkStats,
     responses=NOT_FOUND,
-    summary="Информация о короткой ссылке (JSON)",
+    summary="Информация о короткой ссылке",
 )
 def stats(short_id: str):
     with get_connection() as conn:
         row = conn.execute(
-            "SELECT short_id, full_url, created_at, clicks FROM links WHERE short_id = ?",
+            "SELECT short_id, full_url FROM links WHERE short_id = ?",
             (short_id,),
         ).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Short link not found")
     return LinkStats(**dict(row))
-
 
 # Этот маршрут объявлен последним: он ловит любой одиночный сегмент пути.
 # /stats/{short_id} состоит из двух сегментов, поэтому с ним не конфликтует,
@@ -175,8 +192,9 @@ def stats(short_id: str):
 )
 def redirect_to_full_url(short_id: str):
     with get_connection() as conn:
-        row = conn.execute("SELECT full_url FROM links WHERE short_id = ?", (short_id,)).fetchone()
-        if row is None:
-            raise HTTPException(status_code=404, detail="Short link not found")
-        conn.execute("UPDATE links SET clicks = clicks + 1 WHERE short_id = ?", (short_id,))
+        row = conn.execute(
+            "SELECT full_url FROM links WHERE short_id = ?", (short_id,)
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Short link not found")
     return RedirectResponse(row["full_url"], status_code=status.HTTP_307_TEMPORARY_REDIRECT)
