@@ -6,14 +6,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Сначала зависимости: этот слой кэшируется, пока requirements.txt не меняется
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Код сервиса (лишнее отсекает .dockerignore)
 COPY . .
 
-# Папка для файла базы SQLite; при запуске к ней подключается именованный том
 RUN mkdir -p /app/data
 VOLUME /app/data
 

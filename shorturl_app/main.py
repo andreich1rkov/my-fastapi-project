@@ -124,16 +124,13 @@ app = FastAPI(
     description="Микросервис сокращения ссылок: создание, редирект и статистика. Данные хранятся в SQLite.",
     version="1.0.0",
     lifespan=lifespan,
-    docs_url=None,  # отключаем встроенный /docs: ниже определён свой
+    docs_url=None,
 )
 
-# Раздаём папку static/ (там лежит custom-swagger.js)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
-
 
 @app.get("/docs", include_in_schema=False)
 async def custom_swagger_ui_html():
-    # 1. Получаем стандартный HTML от FastAPI (без custom_js_url)
     response = get_swagger_ui_html(
         openapi_url=app.openapi_url,
         title=app.title + " – Swagger UI",
@@ -141,7 +138,6 @@ async def custom_swagger_ui_html():
         swagger_css_url="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css",
     )
 
-    # 2. Принудительно вставляем наш JS-файл перед закрывающим тегом </body>
     html_content = response.body.decode("utf-8")
     html_content = html_content.replace(
         "</body>",
