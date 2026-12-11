@@ -31,7 +31,7 @@ git clone https://github.com/andreich1rkov/my-fastapi-project
 
 cd my-fastapi-project
 ```
-### Запуск ToDo сервиса
+### Запуск ToDo сервиса:
 ```
 cd todo_app
 
@@ -48,7 +48,7 @@ Mac/Linux:
 source .venv/bin/activate
 ```
 
-#### Установка зависимостей и запуск
+#### Установка зависимостей и запуск:
 ```
 pip install -r requirements.txt
 uvicorn main:app --reload --port 8000
@@ -73,14 +73,14 @@ Mac/Linux:
 source .venv/bin/activate
 ```
 
-#### Установка зависимостей и запуск
+#### Установка зависимостей и запуск:
 ```
 pip install -r requirements.txt
 uvicorn main:app --reload --port 8001
 ```
 
 
-## Проверка работы сервисов:
+## Проверка работы сервисов
 
 Документация ToDo: http://localhost:8000/docs
 
